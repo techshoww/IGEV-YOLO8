@@ -1,10 +1,10 @@
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from IGEVplusplus.core_rt.update import BasicUpdateBlock
-from IGEVplusplus.core_rt.extractor import Feature
-from IGEVplusplus.core_rt.geometry import Combined_Geo_Encoding_Volume
-from IGEVplusplus.core_rt.submodule import *
+from core_rt.update import BasicUpdateBlock
+from core_rt.extractor import Feature
+from core_rt.geometry import Combined_Geo_Encoding_Volume
+from core_rt.submodule import *
 
 
 try:
@@ -145,8 +145,9 @@ class IGEVStereo(nn.Module):
     def forward(self, image1, image2, iters=12, flow_init=None, test_mode=True):
         """ Estimate disparity between pair of frames """
 
-        image1 = (2 * (image1 / 255.0) - 1.0).contiguous()
-        image2 = (2 * (image2 / 255.0) - 1.0).contiguous()
+        if not torch.onnx.is_in_onnx_export():
+            image1 = (2 * (image1 / 255.0) - 1.0).contiguous()   
+            image2 = (2 * (image2 / 255.0) - 1.0).contiguous()
         with autocast(enabled=self.args.mixed_precision, dtype=getattr(torch, self.args.precision_dtype, torch.float16)):
             features_left = self.feature(image1)
             features_right = self.feature(image2)

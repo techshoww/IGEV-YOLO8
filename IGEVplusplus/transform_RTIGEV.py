@@ -5,8 +5,8 @@ import numpy as np
 import torch
 from tqdm import tqdm
 from pathlib import Path
-from IGEVplusplus.core_rt.rt_igev_stereo import IGEVStereo, autocast
-from IGEVplusplus.core.utils.utils import InputPadder
+from core_rt.rt_igev_stereo import IGEVStereo, autocast
+from core.utils.utils import InputPadder
 from PIL import Image
 from matplotlib import pyplot as plt
 import os
@@ -17,7 +17,7 @@ os.environ['CUDA_VISIBLE_DEVICES'] = '0'
 
 
 def load_image(imfile):
-    img = np.array(Image.open(imfile)).astype(np.uint8)[..., :3]
+    img = np.array(Image.open(imfile).resize((512,384))).astype(np.uint8)[..., :3]
     img = torch.from_numpy(img).permute(2, 0, 1).float()
     return img[None].to(DEVICE)
 
@@ -28,7 +28,8 @@ def visualize_disparity(disparity_map, title):
     plt.colorbar(label="Disparity")
     plt.title(title)
     plt.axis('off')
-    plt.show()
+    # plt.show()
+    plt.savefig(f"{title}-rt.png")
 
 
 def demo(args):
@@ -61,11 +62,11 @@ def demo(args):
             onnx_model_path,
             input_names=["left", "right"],
             output_names=["pred_disp"],
-            dynamic_axes={
-                "left": {0: "batch_size", 2: "height", 3: "width"},
-                "right": {0: "batch_size", 2: "height", 3: "width"},
-                "pred_disp": {0: "batch_size", 1: "height", 2: "width"}
-            },
+            # dynamic_axes={
+            #     "left": {0: "batch_size", 2: "height", 3: "width"},
+            #     "right": {0: "batch_size", 2: "height", 3: "width"},
+            #     "pred_disp": {0: "batch_size", 1: "height", 2: "width"}
+            # },
             opset_version=16,
         )
         print(f"ONNX model exported to {onnx_model_path}")
@@ -84,6 +85,8 @@ def demo(args):
 
         # ONNX 推理
         ort_session = ort.InferenceSession(onnx_model_path)
+        image1 = (2 * (image1 / 255.0) - 1.0).contiguous()   
+        image2 = (2 * (image2 / 255.0) - 1.0).contiguous()
         input_l_np = image1.cpu().numpy()
         input_r_np = image2.cpu().numpy()
         onnx_inputs = {"left": input_l_np, "right": input_r_np}
@@ -99,14 +102,14 @@ def demo(args):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--restore_ckpt', help="put your dir of .pth model here",
-                        default="D:\IGEV-YOLO8\IGEVplusplus\pretrained_models\igev_rt\sceneflow.pth")
+                        default="pretrained_models/igev_rt/sceneflow.pth")
     parser.add_argument('--save_numpy', action='store_true', help='save output as numpy arrays')
     parser.add_argument('-l', '--left_imgs', help="path to all first (left) frames",
-                        default="D:\IGEV-YOLO8\IGEVplusplus\demo-imgs\im0.png")
+                        default="demo-imgs/im0.png")
     parser.add_argument('-r', '--right_imgs', help="path to all second (right) frames",
-                        default="D:\IGEV-YOLO8\IGEVplusplus\demo-imgs\im1.png")
+                        default="demo-imgs/im1.png")
     parser.add_argument('--output_directory', help="directory to save output",
-                        default="IGEVplusplus/demo_output")
+                        default="demo_output")
     parser.add_argument('--mixed_precision', action='store_true', default=True, help='use mixed precision')
     parser.add_argument('--precision_dtype', default='float32', choices=['float16', 'bfloat16', 'float32'],
                         help='Choose precision type: float16 or bfloat16 or float32')

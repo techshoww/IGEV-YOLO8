@@ -156,18 +156,36 @@ def groupwise_correlation(fea1, fea2, num_groups):
     assert cost.shape == (B, num_groups, H, W)
     return cost
 
+# def build_gwc_volume(refimg_fea, targetimg_fea, maxdisp, num_groups):
+#     B, C, H, W = refimg_fea.shape
+#     volume = refimg_fea.new_zeros([B, num_groups, maxdisp, H, W])
+#     for i in range(maxdisp):
+#         if i > 0:
+#             volume[:, :, i, :, i:] = groupwise_correlation(refimg_fea[:, :, :, i:], targetimg_fea[:, :, :, :-i],
+#                                                            num_groups)
+#         else:
+#             volume[:, :, i, :, :] = groupwise_correlation(refimg_fea, targetimg_fea, num_groups)
+#     volume = volume.contiguous()
+#     return volume
+        
 def build_gwc_volume(refimg_fea, targetimg_fea, maxdisp, num_groups):
     B, C, H, W = refimg_fea.shape
-    volume = refimg_fea.new_zeros([B, num_groups, maxdisp, H, W])
+    # volume = refimg_fea.new_zeros([B, num_groups, maxdisp, H, W])
+    volume = []
     for i in range(maxdisp):
         if i > 0:
-            volume[:, :, i, :, i:] = groupwise_correlation(refimg_fea[:, :, :, i:], targetimg_fea[:, :, :, :-i],
+            v = groupwise_correlation(refimg_fea[:, :, :, i:], targetimg_fea[:, :, :, :-i],
                                                            num_groups)
+            v = torch.cat([torch.zeros([B, num_groups,H, i], dtype=refimg_fea.dtype).to(refimg_fea.device), v], -1)
         else:
-            volume[:, :, i, :, :] = groupwise_correlation(refimg_fea, targetimg_fea, num_groups)
+            v = groupwise_correlation(refimg_fea, targetimg_fea, num_groups)
+
+        volume.append(v.unsqueeze(2))
+
+    volume = torch.cat(volume, 2)
+
     volume = volume.contiguous()
-    return volume
-        
+    return volume 
 
 
 
