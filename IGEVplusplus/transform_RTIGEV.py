@@ -48,28 +48,28 @@ def demo(args):
         print(f"Found {len(left_images)} images.")
 
 
-        # 获取输入尺寸
-        sample_image1 = load_image(left_images[0])
-        sample_image2 = load_image(right_images[0])
-        padder = InputPadder(sample_image1.shape, divis_by=32)
-        sample_image1, sample_image2 = padder.pad(sample_image1, sample_image2)
+    #     # 获取输入尺寸
+    #     sample_image1 = load_image(left_images[0])
+    #     sample_image2 = load_image(right_images[0])
+    #     padder = InputPadder(sample_image1.shape, divis_by=32)
+    #     sample_image1, sample_image2 = padder.pad(sample_image1, sample_image2)
 
-        # 导出为 ONNX
-        dummy_input = (sample_image1, sample_image2)
-        torch.onnx.export(
-            model,
-            dummy_input,
-            onnx_model_path,
-            input_names=["left", "right"],
-            output_names=["pred_disp"],
-            # dynamic_axes={
-            #     "left": {0: "batch_size", 2: "height", 3: "width"},
-            #     "right": {0: "batch_size", 2: "height", 3: "width"},
-            #     "pred_disp": {0: "batch_size", 1: "height", 2: "width"}
-            # },
-            opset_version=16,
-        )
-        print(f"ONNX model exported to {onnx_model_path}")
+    #     # 导出为 ONNX
+    #     dummy_input = (sample_image1, sample_image2)
+    #     torch.onnx.export(
+    #         model,
+    #         dummy_input,
+    #         onnx_model_path,
+    #         input_names=["left", "right"],
+    #         output_names=["pred_disp"],
+    #         # dynamic_axes={
+    #         #     "left": {0: "batch_size", 2: "height", 3: "width"},
+    #         #     "right": {0: "batch_size", 2: "height", 3: "width"},
+    #         #     "pred_disp": {0: "batch_size", 1: "height", 2: "width"}
+    #         # },
+    #         opset_version=16,
+    #     )
+    #     print(f"ONNX model exported to {onnx_model_path}")
 
     # PyTorch 和 ONNX 推理对比
     for (imfile1, imfile2) in tqdm(list(zip(left_images, right_images))):
@@ -80,18 +80,45 @@ def demo(args):
 
         # PyTorch 推理
         with torch.no_grad():
-            disp_torch = model(image1, image2, iters=args.valid_iters, test_mode=True)
+            disp_torch = model.inference(image1, image2, iters=args.valid_iters, test_mode=True)
             disp_torch = padder.unpad(disp_torch).squeeze().cpu().numpy()
 
         # ONNX 推理
-        ort_session = ort.InferenceSession(onnx_model_path)
+        # ort_session = ort.InferenceSession(onnx_model_path)
+        # disp_onnx = onnx_outputs[0].squeeze()
+        session_p1 = ort.InferenceSession("rt_p1.onnx")
+        session_iterfn = ort.InferenceSession("rt_iterfn.onnx")
+        session_up = ort.InferenceSession("rt_up.onnx")
+
         image1 = (2 * (image1 / 255.0) - 1.0).contiguous()   
         image2 = (2 * (image2 / 255.0) - 1.0).contiguous()
         input_l_np = image1.cpu().numpy()
         input_r_np = image2.cpu().numpy()
-        onnx_inputs = {"left": input_l_np, "right": input_r_np}
-        onnx_outputs = ort_session.run(None, onnx_inputs)
-        disp_onnx = onnx_outputs[0].squeeze()
+        # onnx_inputs = {"left": input_l_np, "right": input_r_np}
+        # onnx_outputs = ort_session.run(None, onnx_inputs)
+
+        inputs_p1 = {"left": input_l_np, "right": input_r_np}
+        outputs_p1 = session_p1.run(["disp",  "net", "stem_2x", "c0", "c1", "c2"], inputs_p1)
+
+        disp = outputs_p1[0]
+        net = outputs_p1[1]
+        stem_2x = outputs_p1[2]
+        c0 = outputs_p1[3]
+        c1 = outputs_p1[4]
+        c2 = outputs_p1[5]
+        for itr in range(args.valid_iters):
+            # disp, mask_feat_4, net = self.iter_fn(disp, net, context)
+            inputs_iter = {"disp_in":disp, "net_in":net,  "c0":c0, "c1":c1, "c2":c2 }
+            outputs_iter = session_iterfn.run(["disp", "mask_feat_4", "net"], inputs_iter)
+            disp = outputs_iter[0]
+            net = outputs_iter[2]
+
+        mask_feat_4 = outputs_iter[1]
+        inputs_up = {"disp":disp, "mask_feat_4":mask_feat_4, "stem_2x":stem_2x}
+        outputs = session_up.run(None, inputs_up)[0]
+        disp_onnx = outputs.squeeze()
+
+        
 
         visualize_disparity(disp_torch, title="Pytorch Disparity Map")
         visualize_disparity(disp_onnx, title="ONNX Disparity Map")

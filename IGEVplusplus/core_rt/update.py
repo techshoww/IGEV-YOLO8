@@ -29,12 +29,12 @@ class ConvGRU(nn.Module):
         self.convr = nn.Conv2d(hidden_dim+input_dim, hidden_dim, kernel_size, padding=kernel_size//2)
         self.convq = nn.Conv2d(hidden_dim+input_dim, hidden_dim, kernel_size, padding=kernel_size//2)
 
-    def forward(self, h, c, x):
+    def forward(self, h, c0,c1,c2, x):
         # x = torch.cat(x_list, dim=1)
         hx = torch.cat([h, x], dim=1)
-        z = torch.sigmoid(self.convz(hx) + c[0])
-        r = torch.sigmoid(self.convr(hx) + c[1])
-        q = torch.tanh(self.convq(torch.cat([r*h, x], dim=1)) + c[2])
+        z = torch.sigmoid(self.convz(hx) + c0)
+        r = torch.sigmoid(self.convr(hx) + c1)
+        q = torch.tanh(self.convq(torch.cat([r*h, x], dim=1)) + c2)
         h = (1-z) * h + z * q
         return h
 
@@ -127,10 +127,10 @@ class BasicUpdateBlock(nn.Module):
             nn.Conv2d(hidden_dim, 32, 3, padding=1),
             nn.ReLU(inplace=True))
 
-    def forward(self, net, inp, corr=None, disp=None):
+    def forward(self, net, c0,c1,c2, corr=None, disp=None):
 
         motion_features = self.encoder(disp, corr)
-        net = self.gru(net, inp, motion_features)
+        net = self.gru(net, c0,c1,c2, motion_features)
 
         delta_disp = self.disp_head(net)
         mask_feat_4 = self.mask_feat_4(net)

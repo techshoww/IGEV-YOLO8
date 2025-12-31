@@ -29,6 +29,53 @@ def visualize_disparity(disparity_map, title):
     plt.savefig(f"{title}-rt.png")
 
 
+class Session:
+    def __init__(self, path_p1, path_iterfn, path_up):
+        if os.path.splitext(path_p1)[1] == ".onnx":
+            self.session_p1 = ort.InferenceSession(path_p1)
+        elif os.path.splitext(path_p1)[1] == ".axmodel":
+            self.session_p1 = axe.InferenceSession(path_p1)
+        else:
+            raise NotImplementedError
+        
+        if os.path.splitext(path_iterfn)[1] == ".onnx":
+            self.session_iterfn = ort.InferenceSession(path_iterfn)
+        elif os.path.splitext(path_iterfn)[1] == ".axmodel":
+            self.session_iterfn = axe.InferenceSession(path_iterfn)
+        else:
+            raise NotImplementedError
+        
+        if os.path.splitext(path_up)[1] == ".onnx":
+            self.session_up = ort.InferenceSession(path_up)
+        elif os.path.splitext(path_up)[1] == ".axmodel":
+            self.session_up = axe.InferenceSession(path_up)
+        else:
+            raise NotImplementedError
+        
+
+    def infer(self, img_left, img_right):
+        inputs_p1 = {"left": img_left, "right": img_right}
+        outputs_p1 = self.session_p1.run(["disp",  "net", "stem_2x", "c0", "c1", "c2"], inputs_p1)
+
+        disp = outputs_p1[0]
+        net = outputs_p1[1]
+        stem_2x = outputs_p1[2]
+        c0 = outputs_p1[3]
+        c1 = outputs_p1[4]
+        c2 = outputs_p1[5]
+        for itr in range(args.valid_iters):
+            # disp, mask_feat_4, net = self.iter_fn(disp, net, context)
+            inputs_iter = {"disp_in":disp, "net_in":net,  "c0":c0, "c1":c1, "c2":c2 }
+            outputs_iter = self.session_iterfn.run(["disp", "mask_feat_4", "net"], inputs_iter)
+            disp = outputs_iter[0]
+            net = outputs_iter[2]
+
+        mask_feat_4 = outputs_iter[1]
+        inputs_up = {"disp":disp, "mask_feat_4":mask_feat_4, "stem_2x":stem_2x}
+        outputs = self.session_up.run(None, inputs_up)[0]
+        outputs = outputs.squeeze()
+        return outputs
+
 def demo(args):
     # PyTorch 和 ONNX 推理对比
     left_images = sorted(glob.glob(args.left_imgs, recursive=True))
@@ -38,21 +85,23 @@ def demo(args):
         image2 = load_image(imfile2)
 
         # ONNX 推理
-        ort_session = ort.InferenceSession("rt_sceneflow.onnx")
-        ax_session = axe.InferenceSession("build-output-rt-u16/rt_sceneflow.axmodel")
+      
+        ort_session = Session("rt_p1.onnx", "rt_iterfn.onnx", "rt_up.onnx")
+        ax_session = Session("build-output-u16-ax637-rt_p1/rt_p1.axmodel", 
+                             "build-output-u16-ax637-rt_iterfn/rt_iterfn.axmodel", 
+                             "build-output-u16-ax637-rt_up/rt_up.axmodel")
+
         input_l_np = image1.cpu().numpy()
         input_r_np = image2.cpu().numpy()
-        ax_inputs = {"left": input_l_np.transpose(0,2,3,1).astype(np.uint8), "right": input_r_np.transpose(0,2,3,1).astype(np.uint8)}
+        # ax_inputs_p1 = {"left": input_l_np.transpose(0,2,3,1).astype(np.uint8), "right": input_r_np.transpose(0,2,3,1).astype(np.uint8)}
+
+        disp_ax = ax_session.infer(input_l_np.transpose(0,2,3,1).astype(np.uint8), input_r_np.transpose(0,2,3,1).astype(np.uint8))
 
         input_l_np = (2 * (input_l_np / 255.0) - 1.0)
         input_r_np = (2 * (input_r_np / 255.0) - 1.0)
-        onnx_inputs = {"left": input_l_np, "right": input_r_np}
+        # onnx_inputs_p1 = {"left": input_l_np, "right": input_r_np}
         
-        onnx_outputs = ort_session.run(None, onnx_inputs)
-        disp_onnx = onnx_outputs[0].squeeze()
-
-        ax_outputs = ax_session.run(None, ax_inputs)
-        disp_ax = ax_outputs[0].squeeze()
+        disp_onnx = ort_session.infer(input_l_np, input_r_np)
 
         print("disp_onnx",disp_onnx)
         print("disp_ax",disp_ax)

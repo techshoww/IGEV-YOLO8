@@ -6,6 +6,11 @@ from core_rt.extractor import Feature
 from core_rt.geometry import Combined_Geo_Encoding_Volume
 from core_rt.submodule import *
 
+import onnx
+from onnx.shape_inference import infer_shapes
+import onnxsim
+import onnx
+import sys
 
 try:
     autocast = torch.cuda.amp.autocast
@@ -126,6 +131,7 @@ class IGEVStereo(nn.Module):
 
         self.cost_agg = hourglass(8)
         self.classifier = nn.Conv3d(8, 1, 3, 1, 1, bias=False)
+        self.geo_fn = None
 
     def freeze_bn(self):
         for m in self.modules():
@@ -141,6 +147,13 @@ class IGEVStereo(nn.Module):
             up_disp = context_upsample(disp*4., spx_pred)
         return up_disp
 
+    def iter_fn(self, disp, net, c0,c1,c2):
+        # disp = disp.detach()
+        geo_feat = self.geo_fn(disp)
+        with autocast(enabled=self.args.mixed_precision, dtype=getattr(torch, self.args.precision_dtype, torch.float16)):
+            net, mask_feat_4, delta_disp = self.update_block(net, c0,c1,c2, geo_feat, disp)
+        disp = disp + delta_disp
+        return disp, mask_feat_4, net
 
     def forward(self, image1, image2, iters=12, flow_init=None, test_mode=True):
         """ Estimate disparity between pair of frames """
@@ -182,7 +195,7 @@ class IGEVStereo(nn.Module):
 
 
         geo_block = Combined_Geo_Encoding_Volume
-        geo_fn = geo_block(geo_encoding_volume.float(), radius=self.args.corr_radius, num_levels=self.args.corr_levels)
+        self.geo_fn = geo_block(geo_encoding_volume.float(), radius=self.args.corr_radius, num_levels=self.args.corr_levels)
         b, c, h, w = match_left.shape
         coords = torch.arange(w).float().to(match_left.device).reshape(1,1,w,1).repeat(b, h, 1, 1)
         disp = init_disp
@@ -191,10 +204,11 @@ class IGEVStereo(nn.Module):
         # GRUs iterations to update disparity
         for itr in range(iters):
             disp = disp.detach()
-            geo_feat = geo_fn(disp, coords)
+            geo_feat = self.geo_fn(disp)
             with autocast(enabled=self.args.mixed_precision, dtype=getattr(torch, self.args.precision_dtype, torch.float16)):
                 net, mask_feat_4, delta_disp = self.update_block(net, context, geo_feat, disp)
             disp = disp + delta_disp
+            # disp, mask_feat_4, net = self.iter_fn(disp, coords, net, context)
             if test_mode and itr < iters-1:
                 continue
 
@@ -207,3 +221,165 @@ class IGEVStereo(nn.Module):
 
         init_disp = context_upsample(init_disp*4., spx_pred.float())
         return init_disp, disp_preds
+
+
+    def forward_part1(self, image1, image2,  test_mode=True):
+        """ Estimate disparity between pair of frames """
+
+        if not torch.onnx.is_in_onnx_export():
+            image1 = (2 * (image1 / 255.0) - 1.0).contiguous()   
+            image2 = (2 * (image2 / 255.0) - 1.0).contiguous()
+        with autocast(enabled=self.args.mixed_precision, dtype=getattr(torch, self.args.precision_dtype, torch.float16)):
+            features_left = self.feature(image1)
+            features_right = self.feature(image2)
+            stem_2x = self.stem_2(image1)
+            stem_4x = self.stem_4(stem_2x)
+            stem_2y = self.stem_2(image2)
+            stem_4y = self.stem_4(stem_2y)
+            features_left[0] = torch.cat((features_left[0], stem_4x), 1)
+            features_right[0] = torch.cat((features_right[0], stem_4y), 1)
+
+            match_left = self.desc(self.conv(features_left[0]))
+            match_right = self.desc(self.conv(features_right[0]))
+            gwc_volume = build_gwc_volume(match_left, match_right, self.args.max_disp//4, 8)
+            geo_encoding_volume = self.cost_agg(gwc_volume, features_left)
+
+            # Init disp from geometry encoding volume
+            prob = F.softmax(self.classifier(geo_encoding_volume).squeeze(1), dim=1)
+            init_disp = disparity_regression(prob, self.args.max_disp//4, 1)
+            
+            del prob, gwc_volume
+
+            if not test_mode:
+                xspx = self.spx_4(features_left[0])
+                xspx = self.spx_2(xspx, stem_2x)
+                spx_pred = self.spx(xspx)
+                spx_pred = F.softmax(spx_pred, 1)
+
+            hidden = self.hnet(features_left[0])
+            net = torch.tanh(hidden)
+            context = self.cnet(features_left[0])
+            context = list(self.context_zqr_conv(context).split(split_size=self.args.hidden_dim, dim=1))
+
+
+        geo_block = Combined_Geo_Encoding_Volume
+        self.geo_fn = geo_block(geo_encoding_volume.float(), radius=self.args.corr_radius, num_levels=self.args.corr_levels)
+        b, c, h, w = match_left.shape
+        # coords = torch.arange(w).float().to(match_left.device).reshape(1,1,w,1).repeat(b, h, 1, 1)
+        disp = init_disp
+
+        return disp,  net,  stem_2x, context[0],context[1],context[2]
+    
+    def forward_part2(self, disp,  net, context, stem_2x, iters=12, test_mode=True):
+
+        disp_preds = []
+
+        # GRUs iterations to update disparity
+        for itr in range(iters):
+            print("itr",itr)
+            disp = disp.detach()
+            # geo_feat = self.geo_fn(disp)
+            # with autocast(enabled=self.args.mixed_precision, dtype=getattr(torch, self.args.precision_dtype, torch.float16)):
+            #     net, mask_feat_4, delta_disp = self.update_block(net, context, geo_feat, disp)
+            # disp = disp + delta_disp
+            np.save(f"disp_{itr}.npy", disp.detach().cpu().numpy())
+            np.save(f"net_{itr}.npy", net.detach().cpu().numpy())
+            np.save(f"c0_{itr}.npy", context[0].detach().cpu().numpy())
+            np.save(f"c1_{itr}.npy", context[1].detach().cpu().numpy())
+            np.save(f"c2_{itr}.npy", context[2].detach().cpu().numpy())
+            disp, mask_feat_4, net = self.iter_fn(disp, net, context[0],context[1], context[2])
+            if test_mode and itr < iters-1:
+                continue
+
+            np.save(f"disp.npy", disp.detach().cpu().numpy())
+            np.save(f"mask_feat_4.npy", mask_feat_4.detach().cpu().numpy())
+            np.save(f"stem_2x.npy", stem_2x.detach().cpu().numpy())
+            # upsample predictions
+            disp_up = self.upsample_disp(disp, mask_feat_4, stem_2x)
+            disp_preds.append(disp_up)
+
+
+        onnx_model_path = "rt_iterfn.onnx"
+        dummy_input = (disp,  net, context[0],context[1], context[2])
+        self.forward = self.iter_fn
+        torch.onnx.export(
+            self,
+            dummy_input,
+            onnx_model_path,
+            input_names=["disp_in", "net_in", "c0","c1","c2"],
+            output_names=["disp", "mask_feat_4", "net"],
+            opset_version=16,
+        )
+        print(f"ONNX model exported to {onnx_model_path}")
+
+        onnx_model = onnx.load(onnx_model_path)
+        print("IR 版本:", onnx_model.ir_version)
+        print("操作集:", onnx_model.opset_import)
+        # convert model
+        model_simp, check = onnxsim.simplify(onnx_model)
+        assert check, "Simplified ONNX model could not be validated"
+        onnx.save(model_simp, onnx_model_path)
+        print("onnx simpilfy successed, and model saved in {}".format(onnx_model_path))
+
+
+        onnx_model_path = "rt_up.onnx"
+        dummy_input = (disp, mask_feat_4, stem_2x)
+        self.forward = self.upsample_disp
+        torch.onnx.export(
+            self,
+            dummy_input,
+            onnx_model_path,
+            input_names=["disp", "mask_feat_4", "stem_2x"],
+            output_names=["disp_up"],
+            opset_version=16,
+        )
+        print(f"ONNX model exported to {onnx_model_path}")
+
+        onnx_model = onnx.load(onnx_model_path)
+        print("IR 版本:", onnx_model.ir_version)
+        print("操作集:", onnx_model.opset_import)
+        # convert model
+        model_simp, check = onnxsim.simplify(onnx_model)
+        assert check, "Simplified ONNX model could not be validated"
+        onnx.save(model_simp, onnx_model_path)
+        print("onnx simpilfy successed, and model saved in {}".format(onnx_model_path))
+
+
+
+        if test_mode:
+            return disp_up
+
+        init_disp = context_upsample(init_disp*4., spx_pred.float())
+        return init_disp, disp_preds
+
+    def inference(self, image1, image2, iters=12, flow_init=None, test_mode=True):
+
+        disp,  net,  stem_2x, c0,c1,c2  = self.forward_part1(image1, image2, test_mode=test_mode)
+        
+
+        disp_up = self.forward_part2(disp,  net, [c0,c1,c2], stem_2x, iters=iters, test_mode=test_mode)
+
+        # 导出为 ONNX
+        onnx_model_path = "rt_p1.onnx"
+        dummy_input = (image1, image2)
+        self.forward = self.forward_part1
+        torch.onnx.export(
+            self,
+            dummy_input,
+            onnx_model_path,
+            input_names=["left", "right"],
+            output_names=["disp",  "net",  "stem_2x", "c0", "c1", "c2"],
+            opset_version=16,
+        )
+        print(f"ONNX model exported to {onnx_model_path}")
+
+        onnx_model = onnx.load(onnx_model_path)
+        print("IR 版本:", onnx_model.ir_version)
+        print("操作集:", onnx_model.opset_import)
+        # convert model
+        model_simp, check = onnxsim.simplify(onnx_model)
+        assert check, "Simplified ONNX model could not be validated"
+        onnx.save(model_simp, onnx_model_path)
+        print("onnx simpilfy successed, and model saved in {}".format(onnx_model_path))
+
+        return disp_up
