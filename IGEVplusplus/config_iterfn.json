@@ -32,6 +32,12 @@
         "calibration_dataset": "iter_c2.tar",
         "calibration_size": 18,
         "calibration_format":"Numpy"
+      },
+      {
+        "tensor_name": "geo_volume_in",
+        "calibration_dataset": "geo_volume.tar",
+        "calibration_size": 18,
+        "calibration_format":"Numpy"
       }
     ],
     "calibration_method": "MinMax",

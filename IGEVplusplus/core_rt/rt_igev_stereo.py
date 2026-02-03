@@ -131,7 +131,7 @@ class IGEVStereo(nn.Module):
 
         self.cost_agg = hourglass(8)
         self.classifier = nn.Conv3d(8, 1, 3, 1, 1, bias=False)
-        self.geo_fn = None
+        self.geo_fn = Combined_Geo_Encoding_Volume(args.corr_levels, args.corr_radius)
 
     def freeze_bn(self):
         for m in self.modules():
@@ -147,11 +147,11 @@ class IGEVStereo(nn.Module):
             up_disp = context_upsample(disp*4., spx_pred)
         return up_disp
 
-    def iter_fn(self, disp, net, c0,c1,c2):
+    def iter_fn(self, disp, geo_volume_in, net, c0, c1, c2):
         # disp = disp.detach()
-        geo_feat = self.geo_fn(disp)
+        geo_feat = self.geo_fn(geo_volume_in, disp)
         with autocast(enabled=self.args.mixed_precision, dtype=getattr(torch, self.args.precision_dtype, torch.float16)):
-            net, mask_feat_4, delta_disp = self.update_block(net, c0,c1,c2, geo_feat, disp)
+            net, mask_feat_4, delta_disp = self.update_block(net, c0, c1, c2, geo_feat, disp)
         disp = disp + delta_disp
         return disp, mask_feat_4, net
 
@@ -262,15 +262,15 @@ class IGEVStereo(nn.Module):
             context = list(self.context_zqr_conv(context).split(split_size=self.args.hidden_dim, dim=1))
 
 
-        geo_block = Combined_Geo_Encoding_Volume
-        self.geo_fn = geo_block(geo_encoding_volume.float(), radius=self.args.corr_radius, num_levels=self.args.corr_levels)
-        b, c, h, w = match_left.shape
+        # geo_block = Combined_Geo_Encoding_Volume
+        # self.geo_fn = geo_block(geo_encoding_volume.float(), radius=self.args.corr_radius, num_levels=self.args.corr_levels)
+        # b, c, h, w = match_left.shape
         # coords = torch.arange(w).float().to(match_left.device).reshape(1,1,w,1).repeat(b, h, 1, 1)
         disp = init_disp
 
-        return disp,  net,  stem_2x, context[0],context[1],context[2]
+        return disp, net, stem_2x, context[0], context[1], context[2], geo_encoding_volume.float()
     
-    def forward_part2(self, disp,  net, context, stem_2x, iters=12, test_mode=True):
+    def forward_part2(self, disp, geo_volume, net, context, stem_2x, iters=12, test_mode=True):
 
         disp_preds = []
 
@@ -284,10 +284,11 @@ class IGEVStereo(nn.Module):
             # disp = disp + delta_disp
             np.save(f"disp_{itr}.npy", disp.detach().cpu().numpy())
             np.save(f"net_{itr}.npy", net.detach().cpu().numpy())
+            np.save(f"geo_volume_{itr}.npy", geo_volume.detach().cpu().numpy())
             np.save(f"c0_{itr}.npy", context[0].detach().cpu().numpy())
             np.save(f"c1_{itr}.npy", context[1].detach().cpu().numpy())
             np.save(f"c2_{itr}.npy", context[2].detach().cpu().numpy())
-            disp, mask_feat_4, net = self.iter_fn(disp, net, context[0],context[1], context[2])
+            disp, mask_feat_4, net = self.iter_fn(disp, geo_volume, net, context[0], context[1], context[2])
             if test_mode and itr < iters-1:
                 continue
 
@@ -300,13 +301,13 @@ class IGEVStereo(nn.Module):
 
 
         onnx_model_path = "rt_iterfn.onnx"
-        dummy_input = (disp,  net, context[0],context[1], context[2])
+        dummy_input = (disp, geo_volume, net, context[0],context[1], context[2])
         self.forward = self.iter_fn
         torch.onnx.export(
             self,
             dummy_input,
             onnx_model_path,
-            input_names=["disp_in", "net_in", "c0","c1","c2"],
+            input_names=["disp_in", "geo_volume_in", "net_in", "c0", "c1", "c2"],
             output_names=["disp", "mask_feat_4", "net"],
             opset_version=16,
         )
@@ -354,10 +355,10 @@ class IGEVStereo(nn.Module):
 
     def inference(self, image1, image2, iters=12, flow_init=None, test_mode=True):
 
-        disp,  net,  stem_2x, c0,c1,c2  = self.forward_part1(image1, image2, test_mode=test_mode)
+        disp,  net,  stem_2x, c0, c1, c2, geo_volume  = self.forward_part1(image1, image2, test_mode=test_mode)
         
 
-        disp_up = self.forward_part2(disp,  net, [c0,c1,c2], stem_2x, iters=iters, test_mode=test_mode)
+        disp_up = self.forward_part2(disp, geo_volume, net, [c0,c1,c2], stem_2x, iters=iters, test_mode=test_mode)
 
         # 导出为 ONNX
         onnx_model_path = "rt_p1.onnx"
@@ -368,7 +369,7 @@ class IGEVStereo(nn.Module):
             dummy_input,
             onnx_model_path,
             input_names=["left", "right"],
-            output_names=["disp",  "net",  "stem_2x", "c0", "c1", "c2"],
+            output_names=["disp", "net", "stem_2x", "c0", "c1", "c2", "geo_volume"],
             opset_version=16,
         )
         print(f"ONNX model exported to {onnx_model_path}")
