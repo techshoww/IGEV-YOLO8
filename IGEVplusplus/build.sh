@@ -9,7 +9,7 @@
 #                 # --compiler.check_rtol 1e-3
 
 
-pulsar2 build --input rt1.onnx \
+pulsar2 build --input rt_sceneflow.onnx \
                 --config config_u16.json \
                 --output_dir build-output-rt-u16-ax650 \
                 --output_name rt_sceneflow.axmodel \
