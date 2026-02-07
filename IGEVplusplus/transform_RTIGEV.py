@@ -133,9 +133,9 @@ if __name__ == '__main__':
                         default="pretrained_models/igev_rt/sceneflow.pth")
     parser.add_argument('--save_numpy', action='store_true', help='save output as numpy arrays')
     parser.add_argument('-l', '--left_imgs', help="path to all first (left) frames",
-                        default="demo-imgs/im0.png")
+                        default="demo-imgs/left/*.png")
     parser.add_argument('-r', '--right_imgs', help="path to all second (right) frames",
-                        default="demo-imgs/im1.png")
+                        default="demo-imgs/right/*.png")
     parser.add_argument('--output_directory', help="directory to save output",
                         default="demo_output")
     parser.add_argument('--mixed_precision', action='store_true', default=True, help='use mixed precision')

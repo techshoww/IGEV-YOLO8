@@ -23,6 +23,8 @@ except:
         def __exit__(self, *args):
             pass
 
+img_idx = 0
+
 class hourglass(nn.Module):
     def __init__(self, in_channels):
         super(hourglass, self).__init__()
@@ -276,25 +278,28 @@ class IGEVStereo(nn.Module):
 
         # GRUs iterations to update disparity
         for itr in range(iters):
-            print("itr",itr)
+            # print("itr",itr)
+            global img_idx
+            idx = img_idx * iters + itr
             disp = disp.detach()
             # geo_feat = self.geo_fn(disp)
             # with autocast(enabled=self.args.mixed_precision, dtype=getattr(torch, self.args.precision_dtype, torch.float16)):
             #     net, mask_feat_4, delta_disp = self.update_block(net, context, geo_feat, disp)
             # disp = disp + delta_disp
-            np.save(f"disp_{itr}.npy", disp.detach().cpu().numpy())
-            np.save(f"net_{itr}.npy", net.detach().cpu().numpy())
-            np.save(f"geo_volume_{itr}.npy", geo_volume.detach().cpu().numpy())
-            np.save(f"c0_{itr}.npy", context[0].detach().cpu().numpy())
-            np.save(f"c1_{itr}.npy", context[1].detach().cpu().numpy())
-            np.save(f"c2_{itr}.npy", context[2].detach().cpu().numpy())
+            np.save(f"disp_{idx}.npy", disp.detach().cpu().numpy())
+            np.save(f"net_{idx}.npy", net.detach().cpu().numpy())
+            np.save(f"geo_volume_{idx}.npy", geo_volume.detach().cpu().numpy())
+            np.save(f"c0_{idx}.npy", context[0].detach().cpu().numpy())
+            np.save(f"c1_{idx}.npy", context[1].detach().cpu().numpy())
+            np.save(f"c2_{idx}.npy", context[2].detach().cpu().numpy())
             disp, mask_feat_4, net = self.iter_fn(disp, geo_volume, net, context[0], context[1], context[2])
             if test_mode and itr < iters-1:
                 continue
 
-            np.save(f"disp.npy", disp.detach().cpu().numpy())
-            np.save(f"mask_feat_4.npy", mask_feat_4.detach().cpu().numpy())
-            np.save(f"stem_2x.npy", stem_2x.detach().cpu().numpy())
+            np.save(f"up_disp_{img_idx}.npy", disp.detach().cpu().numpy())
+            np.save(f"up_mask_feat_4_{img_idx}.npy", mask_feat_4.detach().cpu().numpy())
+            np.save(f"up_stem_2x_{img_idx}.npy", stem_2x.detach().cpu().numpy())
+            img_idx = img_idx + 1
             # upsample predictions
             disp_up = self.upsample_disp(disp, mask_feat_4, stem_2x)
             disp_preds.append(disp_up)
