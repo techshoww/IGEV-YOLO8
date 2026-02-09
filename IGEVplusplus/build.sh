@@ -20,3 +20,10 @@ pulsar2 build --input rt_up.onnx \
                 --output_name rt_up.axmodel \
                 --target_hardware AX637 \
                 --npu_mode NPU1 
+
+pulsar2 build --input ./build-output-rt-u16-ax650/quant/quant_axmodel.onnx \
+                --config ./config_u16.json \
+                --output_dir build-output-637-with-quantaxmodel \
+                --model_type QuantAxModel \
+                --output_name from_quant_axmodel.axmodel \
+                --target_hardware AX637
