@@ -98,7 +98,7 @@ def demo(args):
         # onnx_outputs = ort_session.run(None, onnx_inputs)
 
         inputs_p1 = {"left": input_l_np, "right": input_r_np}
-        outputs_p1 = session_p1.run(["disp",  "net", "stem_2x", "c0", "c1", "c2"], inputs_p1)
+        outputs_p1 = session_p1.run(["disp", "net", "stem_2x", "c0", "c1", "c2", "geo_volume"], inputs_p1)
 
         disp = outputs_p1[0]
         net = outputs_p1[1]
@@ -106,9 +106,10 @@ def demo(args):
         c0 = outputs_p1[3]
         c1 = outputs_p1[4]
         c2 = outputs_p1[5]
+        geo_volume = outputs_p1[6]
         for itr in range(args.valid_iters):
             # disp, mask_feat_4, net = self.iter_fn(disp, net, context)
-            inputs_iter = {"disp_in":disp, "net_in":net,  "c0":c0, "c1":c1, "c2":c2 }
+            inputs_iter = { "disp_in":disp, "geo_volume_in":geo_volume, "net_in":net, "c0":c0, "c1":c1, "c2":c2 }
             outputs_iter = session_iterfn.run(["disp", "mask_feat_4", "net"], inputs_iter)
             disp = outputs_iter[0]
             net = outputs_iter[2]
@@ -132,9 +133,9 @@ if __name__ == '__main__':
                         default="pretrained_models/igev_rt/sceneflow.pth")
     parser.add_argument('--save_numpy', action='store_true', help='save output as numpy arrays')
     parser.add_argument('-l', '--left_imgs', help="path to all first (left) frames",
-                        default="demo-imgs/im0.png")
+                        default="demo-imgs/left/*.png")
     parser.add_argument('-r', '--right_imgs', help="path to all second (right) frames",
-                        default="demo-imgs/im1.png")
+                        default="demo-imgs/right/*.png")
     parser.add_argument('--output_directory', help="directory to save output",
                         default="demo_output")
     parser.add_argument('--mixed_precision', action='store_true', default=True, help='use mixed precision')

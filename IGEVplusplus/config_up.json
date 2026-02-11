@@ -6,19 +6,19 @@
       {
         "tensor_name": "disp",
         "calibration_dataset": "disp.tar",
-        "calibration_size": 1,
+        "calibration_size": 3,
         "calibration_format":"Numpy"
       },
       {
         "tensor_name": "mask_feat_4",
         "calibration_dataset": "mask_feat_4.tar",
-        "calibration_size": 1,
+        "calibration_size": 3,
         "calibration_format":"Numpy"
       },
       {
         "tensor_name": "stem_2x",
         "calibration_dataset": "stem_2x.tar",
-        "calibration_size": 1,
+        "calibration_size": 3,
         "calibration_format":"Numpy"
       }
     ],
@@ -44,7 +44,7 @@
           "/Mul_2"
         ],
         "data_type": "FP32"
-      },
+      }
     ]
   },
 

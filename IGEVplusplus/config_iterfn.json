@@ -6,31 +6,37 @@
       {
         "tensor_name": "disp_in",
         "calibration_dataset": "iter_disp.tar",
-        "calibration_size": 18,
+        "calibration_size": 54,
         "calibration_format":"Numpy"
       },
       {
         "tensor_name": "net_in",
         "calibration_dataset": "iter_net.tar",
-        "calibration_size": 18,
+        "calibration_size": 54,
         "calibration_format":"Numpy"
       },
       {
         "tensor_name": "c0",
         "calibration_dataset": "iter_c0.tar",
-        "calibration_size": 18,
+        "calibration_size": 54,
         "calibration_format":"Numpy"
       },
       {
         "tensor_name": "c1",
         "calibration_dataset": "iter_c1.tar",
-        "calibration_size": 18,
+        "calibration_size": 54,
         "calibration_format":"Numpy"
       },
       {
         "tensor_name": "c2",
         "calibration_dataset": "iter_c2.tar",
-        "calibration_size": 18,
+        "calibration_size": 54,
+        "calibration_format":"Numpy"
+      },
+      {
+        "tensor_name": "geo_volume_in",
+        "calibration_dataset": "geo_volume.tar",
+        "calibration_size": 54,
         "calibration_format":"Numpy"
       }
     ],

@@ -5,7 +5,7 @@
       {
         "tensor_name": "left",
         "calibration_dataset": "img1.tar",
-        "calibration_size": 4,
+        "calibration_size": 3,
         "calibration_mean": [127.5 , 127.5 , 127.5],
         "calibration_std": [127.5 , 127.5 , 127.5],
         "calibration_format":"Image"
@@ -13,7 +13,7 @@
       {
         "tensor_name": "right",
         "calibration_dataset": "img2.tar",
-        "calibration_size": 4,
+        "calibration_size": 3,
         "calibration_mean": [127.5 , 127.5 , 127.5],
         "calibration_std": [127.5 , 127.5 , 127.5],
         "calibration_format":"Image"
