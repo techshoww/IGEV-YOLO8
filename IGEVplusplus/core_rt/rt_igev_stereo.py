@@ -182,7 +182,7 @@ class IGEVStereo(nn.Module):
 
 
         geo_block = Combined_Geo_Encoding_Volume
-        geo_fn = geo_block(geo_encoding_volume.float(), radius=self.args.corr_radius, num_levels=self.args.corr_levels)
+        geo_fn = geo_block(radius=self.args.corr_radius, num_levels=self.args.corr_levels)
         b, c, h, w = match_left.shape
         coords = torch.arange(w).float().to(match_left.device).reshape(1,1,w,1).repeat(b, h, 1, 1)
         disp = init_disp
@@ -191,7 +191,7 @@ class IGEVStereo(nn.Module):
         # GRUs iterations to update disparity
         for itr in range(iters):
             disp = disp.detach()
-            geo_feat = geo_fn(disp, coords)
+            geo_feat = geo_fn(geo_encoding_volume.float(), disp, coords)
             with autocast(enabled=self.args.mixed_precision, dtype=getattr(torch, self.args.precision_dtype, torch.float16)):
                 net, mask_feat_4, delta_disp = self.update_block(net, context, geo_feat, disp)
             disp = disp + delta_disp
